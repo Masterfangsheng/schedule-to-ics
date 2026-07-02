@@ -2,7 +2,7 @@
 
 一行代码都不用写，上传课表就能导出日历文件。
 
-👉 [立即使用](https://你的用户名.github.io/schedule-to-ics)
+👉 [立即使用](https://masterfangsheng.github.io/schedule-to-ics)
 
 ## 怎么用
 

@@ -4,7 +4,7 @@
 
 ## 使用方式
 
-1. 打开 [课表转ICS](https://你的用户名.github.io/schedule-to-ics)
+1. 打开 [课表转ICS](https://masterfangsheng.github.io/schedule-to-ics)
 2. 上传课表文件、粘贴表格内容，或手动录入
 3. 预览并确认课程列表
 4. 点击"导出ICS文件"，双击导入日历
