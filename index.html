@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>课表 → ICS 日历转换工具</title>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+:root {
+  --bg: #f5f5f7; --card: #ffffff; --text: #1d1d1f; --text2: #86868b;
+  --accent: #0071e3; --border: #d2d2d7; --hover: #f0f0f5; --danger: #ff3b30;
+  --success: #34c759; --radius: 12px; --shadow: 0 2px 12px rgba(0,0,0,0.06);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg); color: var(--text); line-height: 1.6; min-height: 100vh;
+}
+.container { max-width: 960px; margin: 0 auto; padding: 24px 20px; }
+
+.header { text-align: center; padding: 32px 0 24px; }
+.header h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+.header p { color: var(--text2); margin-top: 6px; font-size: 15px; }
+
+.tabs { display: flex; gap: 4px; background: var(--card); border-radius: var(--radius);
+  padding: 4px; box-shadow: var(--shadow); margin-bottom: 20px; }
+.tab-btn { flex: 1; padding: 12px 16px; border: none; background: transparent;
+  border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 500;
+  color: var(--text2); transition: all 0.2s; font-family: inherit; }
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active { background: var(--accent); color: #fff; }
+
+.panel { display: none; background: var(--card); border-radius: var(--radius);
+  padding: 24px; box-shadow: var(--shadow); margin-bottom: 20px; }
+.panel.active { display: block; }
+
+.drop-zone { border: 2px dashed var(--border); border-radius: var(--radius);
+  padding: 48px 24px; text-align: center; cursor: pointer; transition: all 0.2s; }
+.drop-zone:hover, .drop-zone.drag-over { border-color: var(--accent); background: #f0f7ff; }
+.drop-zone .icon { font-size: 40px; margin-bottom: 12px; }
+.drop-zone p { color: var(--text2); font-size: 14px; }
+.drop-zone .formats { font-size: 12px; color: var(--text2); margin-top: 8px; }
+.drop-zone input[type="file"] { display: none; }
+
+.paste-area { width: 100%; min-height: 200px; border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px; font-family: "SF Mono", "Menlo", monospace;
+  font-size: 13px; resize: vertical; outline: none; transition: border-color 0.2s; }
+.paste-area:focus { border-color: var(--accent); }
+.paste-hint { color: var(--text2); font-size: 13px; margin-bottom: 10px; }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 20px;
+  border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer;
+  font-family: inherit; transition: all 0.15s; }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: #0066cc; }
+.btn-outline { background: var(--card); border: 1px solid var(--border); color: var(--text); }
+.btn-outline:hover { background: var(--hover); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover { background: #e0352b; }
+.btn-sm { padding: 6px 12px; font-size: 12px; }
+.btn-row { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; }
+
+.editor-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;
+  flex-wrap: wrap; gap: 12px; }
+.editor-bar h3 { font-size: 18px; white-space: nowrap; }
+.editor-bar .right { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.table-wrap { overflow-x: auto; margin-top: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { background: #f9f9fb; text-align: left; padding: 10px 12px; font-weight: 600;
+  border-bottom: 2px solid var(--border); white-space: nowrap; }
+td { padding: 8px 12px; border-bottom: 1px solid #eee; vertical-align: middle; }
+td input, td select { width: 100%; border: 1px solid transparent; padding: 6px 8px;
+  border-radius: 6px; font-size: 13px; font-family: inherit; background: transparent;
+  transition: border-color 0.15s; }
+td input:hover { border-color: #ddd; }
+td input:focus { border-color: var(--accent); outline: none; background: #fff; }
+tr:hover { background: var(--hover); }
+td.actions { white-space: nowrap; text-align: center; }
+td.actions button { padding: 4px 8px; margin: 0 2px; }
+
+.manual-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.manual-form input { width: 100%; padding: 10px 14px; border: 1px solid var(--border);
+  border-radius: 8px; font-size: 14px; font-family: inherit; outline: none; }
+.manual-form input:focus { border-color: var(--accent); }
+
+.empty { text-align: center; padding: 40px 20px; color: var(--text2); }
+.empty .icon { font-size: 36px; margin-bottom: 8px; }
+
+.status { padding: 10px 16px; border-radius: 8px; margin-top: 12px; font-size: 13px; }
+.status.ok { background: #e8f8ed; color: #1a7d3a; }
+.status.warn { background: #fff3d6; color: #8a6300; }
+.status.err { background: #ffe8e6; color: #b82c1a; }
+
+.badge { display: inline-block; background: var(--accent); color: #fff; font-size: 12px;
+  padding: 2px 8px; border-radius: 10px; font-weight: 500; margin-left: 6px; }
+.footer { text-align: center; padding: 20px; color: var(--text2); font-size: 12px; }
+@media (max-width: 640px) { .manual-form { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header">
+    <h1>&#x1F4C5; 课表 → ICS 日历</h1>
+    <p>导入课表，一键导出 .ics 文件，导入到苹果/Google/Outlook 日历</p>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="upload">&#x1F4C1; 上传文件</button>
+    <button class="tab-btn" data-tab="paste">&#x1F4CB; 粘贴内容</button>
+    <button class="tab-btn" data-tab="manual">&#x270F;&#xFE0F; 手动录入</button>
+  </div>
+
+  <!-- Panel 1: Upload -->
+  <div class="panel active" id="panel-upload">
+    <div class="drop-zone" id="dropZone">
+      <div class="icon">&#x1F4C2;</div>
+      <p><strong>拖拽文件到此处</strong>，或点击选择文件</p>
+      <p class="formats">支持格式：.docx &nbsp; .xlsx &nbsp; .et &nbsp; .csv &nbsp; .txt</p>
+      <input type="file" id="fileInput" accept=".docx,.xlsx,.xls,.et,.csv,.txt">
+    </div>
+    <div id="uploadStatus"></div>
+  </div>
+
+  <!-- Panel 2: Paste -->
+  <div class="panel" id="panel-paste">
+    <p class="paste-hint">&#x1F4A1; 从 Word / WPS / Excel 中全选表格 → 复制 → 粘贴到下方：</p>
+    <textarea class="paste-area" id="pasteArea" placeholder="在此粘贴课表内容...&#10;&#10;提示：直接从表格中 Ctrl+A → Ctrl+C → 在此 Ctrl+V 粘贴即可"></textarea>
+    <div class="btn-row">
+      <button class="btn btn-outline" id="clearPaste">清空</button>
+      <button class="btn btn-primary" id="parsePaste">&#x1F50D; 解析内容</button>
+    </div>
+  </div>
+
+  <!-- Panel 3: Manual -->
+  <div class="panel" id="panel-manual">
+    <div class="manual-form" id="manualForm">
+      <input type="date" id="mDate" title="日期">
+      <input type="time" id="mStart" title="开始时间" value="09:15">
+      <input type="time" id="mEnd" title="结束时间" value="10:15">
+      <input type="text" id="mTitle" placeholder="课程名称">
+      <input type="text" id="mTeacher" placeholder="授课老师（可选）">
+      <input type="text" id="mLocation" placeholder="上课地点（可选）">
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="addManual">&#x2795; 添加课程</button>
+    </div>
+  </div>
+
+  <!-- Preview + Editor -->
+  <div class="panel active" id="panel-preview">
+    <div class="editor-bar">
+      <h3>&#x1F4CB; 课程列表 <span class="badge" id="eventCount">0</span></h3>
+      <div class="right">
+        <button class="btn btn-outline btn-sm" id="clearAll">&#x1F5D1; 清空全部</button>
+        <button class="btn btn-primary" id="exportICS">&#x2B07; 导出 ICS 文件</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="eventTable">
+        <thead>
+          <tr>
+            <th>日期</th><th>开始</th><th>结束</th><th>课程名称</th>
+            <th>老师</th><th>地点</th><th style="width:40px"></th>
+          </tr>
+        </thead>
+        <tbody id="eventBody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="emptyHint">
+      <div class="icon">&#x1F4ED;</div>
+      <p>还没有课程，请先导入或手动添加</p>
+    </div>
+  </div>
+
+  <div class="footer">
+    课表转ICS工具 · 数据仅在浏览器本地处理，不会上传到任何服务器
+  </div>
+</div>
+
+<script>
+// ===== State =====
+let events = [];
+const DEFAULT_YEAR = new Date().getFullYear();
+
+// Load from localStorage
+try {
+  const saved = localStorage.getItem('schedule_events_v2');
+  if (saved) { events = JSON.parse(saved); }
+} catch(e) {}
+
+// ===== Tab switching =====
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel[id^="panel-"]').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    const target = 'panel-' + btn.dataset.tab;
+    document.getElementById(target).classList.add('active');
+    document.getElementById('panel-preview').classList.add('active');
+  });
+});
+document.getElementById('panel-preview').classList.add('active');
+
+// ===== File Upload =====
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files.length) processFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) processFile(fileInput.files[0]);
+});
+
+async function processFile(file) {
+  const name = file.name.toLowerCase();
+  const status = document.getElementById('uploadStatus');
+  try {
+    if (name.endsWith('.docx')) {
+      status.innerHTML = '<div class="status ok">正在解析 Word 文档（直接读取表格结构）...</div>';
+      const buf = await file.arrayBuffer();
+      const parsed = await parseDocxTable(buf);
+      if (parsed.length > 0) {
+        events = [...events, ...parsed];
+        saveAndRender();
+        status.innerHTML = `<div class="status ok">✅ 成功从 Word 文档解析 ${parsed.length} 条课程！</div>`;
+      } else {
+        status.innerHTML = '<div class="status warn">⚠️ 未能从文档中找到表格数据，请尝试粘贴方式</div>';
+      }
+    } else if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.et') || name.endsWith('.csv')) {
+      status.innerHTML = '<div class="status ok">正在解析表格文件...</div>';
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+      const text = rows.map(row => row.join('\t')).join('\n');
+      const parsed = parseTabularText(text);
+      if (parsed.length > 0) {
+        events = [...events, ...parsed];
+        saveAndRender();
+        status.innerHTML = `<div class="status ok">✅ 成功从表格文件解析 ${parsed.length} 条课程！</div>`;
+      } else {
+        status.innerHTML = '<div class="status warn">⚠️ 未能识别课程数据</div>';
+      }
+    } else if (name.endsWith('.txt')) {
+      const text = await file.text();
+      const parsed = parseTabularText(text);
+      if (parsed.length > 0) {
+        events = [...events, ...parsed];
+        saveAndRender();
+        status.innerHTML = `<div class="status ok">✅ 成功解析 ${parsed.length} 条课程！</div>`;
+      } else {
+        status.innerHTML = '<div class="status warn">⚠️ 未能识别课程数据</div>';
+      }
+    } else {
+      status.innerHTML = '<div class="status err">❌ 不支持的文件格式</div>';
+    }
+  } catch(e) {
+    console.error(e);
+    status.innerHTML = `<div class="status err">❌ 解析失败：${e.message}</div>`;
+  }
+}
+
+// ===== DOCX Table Parsing (via JSZip + XML) =====
+async function parseDocxTable(arrayBuffer) {
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  const docXml = await zip.file('word/document.xml').asyncText();
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(docXml, 'text/xml');
+
+  const rows = doc.querySelectorAll('w\\:tr, tr');
+  if (rows.length === 0) return [];
+
+  // Extract all rows as arrays of cell text
+  const allRows = [];
+  for (const row of rows) {
+    const cells = row.querySelectorAll('w\\:tc, tc');
+    const cellTexts = [];
+    for (const cell of cells) {
+      const texts = cell.querySelectorAll('w\\:t, t');
+      let content = '';
+      for (const t of texts) { content += t.textContent || ''; }
+      cellTexts.push(content.trim());
+    }
+    allRows.push(cellTexts);
+  }
+
+  // Find the data header row (contains 日期, 时间, etc.)
+  let headerIdx = -1;
+  const headerKeys = ['日期', '时间', '课程'];
+  for (let i = 0; i < allRows.length; i++) {
+    const row = allRows[i];
+    const joined = row.join(' ');
+    if (headerKeys.every(k => joined.includes(k))) {
+      headerIdx = i;
+      break;
+    }
+  }
+  if (headerIdx < 0) return [];
+
+  // Map column indices
+  const header = allRows[headerIdx];
+  const colMap = { date: -1, time: -1, title: -1, teacher: -1, rank: -1, dept: -1, location: -1 };
+
+  for (let i = 0; i < header.length; i++) {
+    const h = header[i];
+    if (/日期/.test(h)) colMap.date = i;
+    if (/时间/.test(h)) colMap.time = i;
+    // Title: "课程题目" or "课程名称"
+    if (/课程题目|课程名称|课程/.test(h) && !/表/.test(h)) colMap.title = i;
+    // Teacher name: "授课老师" but NOT "授课地点"
+    if ((/老师/.test(h) || /授课/.test(h)) && !/地点/.test(h) && !/时间/.test(h)) colMap.teacher = i;
+    // Rank/title: "职称/职务"
+    if (/职称|职务/.test(h)) colMap.rank = i;
+    // Department: "科室"
+    if (/科室/.test(h)) colMap.dept = i;
+    // Location: "授课地点" or "地点"
+    if (/地点/.test(h)) colMap.location = i;
+  }
+
+  // Parse data rows
+  const result = [];
+  let lastDate = '', lastWeekday = '';
+
+  for (let i = headerIdx + 1; i < allRows.length; i++) {
+    const row = allRows[i];
+    // Skip rows that are all empty
+    if (row.every(c => !c)) continue;
+    // Skip title rows (first row with merged cells)
+    if (row.filter(c => c).length <= 1) continue;
+
+    // Carry forward date/weekday from previous row if empty
+    let dateCell = row[colMap.date] || '';
+    if (!dateCell && lastDate) dateCell = lastDate;
+    else if (dateCell) { lastDate = dateCell; }
+
+    let timeCell = row[colMap.time] || '';
+    let titleCell = colMap.title >= 0 ? (row[colMap.title] || '') : '';
+    let teacherCell = colMap.teacher >= 0 ? (row[colMap.teacher] || '') : '';
+    let rankCell = colMap.rank >= 0 ? (row[colMap.rank] || '') : '';
+    let deptCell = colMap.dept >= 0 ? (row[colMap.dept] || '') : '';
+    let locationCell = colMap.location >= 0 ? (row[colMap.location] || '') : '';
+
+    if (!timeCell || !titleCell) continue;
+
+    // Build teacher info: name + rank + dept
+    const ev = extractEventFromCells(dateCell, timeCell, titleCell, teacherCell, rankCell, deptCell, locationCell);
+    if (ev) result.push(ev);
+  }
+
+  return result;
+}
+
+function extractEventFromCells(dateCell, timeCell, titleCell, teacherCell, rankCell, deptCell, locationCell) {
+  // Parse date: "7.6上午", "7.6下午", "7月6日上午", "2026-07-06"
+  let dateStr = '';
+  const dateMatch = dateCell.match(/(\d{1,2})[\.月](\d{1,2})/);
+  if (dateMatch) {
+    const m = parseInt(dateMatch[1]), d = parseInt(dateMatch[2]);
+    dateStr = `${DEFAULT_YEAR}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  }
+
+  // Parse time: "9:15-10:15" or "9：30-10：30" (fullwidth colon)
+  let startTime = '', endTime = '';
+  const timeMatch = timeCell.match(/(\d{1,2})[:：](\d{2})\s*[-–—~至到]\s*(\d{1,2})[:：](\d{2})/);
+  if (timeMatch) {
+    startTime = `${String(parseInt(timeMatch[1])).padStart(2,'0')}:${timeMatch[2]}:00`;
+    endTime = `${String(parseInt(timeMatch[3])).padStart(2,'0')}:${timeMatch[4]}:00`;
+  }
+
+  if (!dateStr || !startTime || !titleCell) return null;
+
+  // Build teacher info: "姓名（职称，科室）"
+  let teacherInfo = teacherCell || '';
+  const extras = [rankCell, deptCell].filter(Boolean);
+  if (extras.length > 0) {
+    teacherInfo = teacherInfo ? `${teacherInfo}（${extras.join('，')}）` : extras.join('，');
+  }
+
+  return {
+    date: dateStr,
+    startTime,
+    endTime: endTime || '',
+    title: titleCell.trim(),
+    teacher: teacherInfo.trim(),
+    location: locationCell.trim()
+  };
+}
+
+// ===== Text Parsing (for paste and non-docx files) =====
+function parseTabularText(text) {
+  if (!text || !text.trim()) return [];
+
+  const lines = text.split('\n').filter(l => l.trim());
+  if (lines.length < 2) return [];
+
+  // Detect if tab-separated (copy from Excel/WPS) or space-separated
+  const sample = lines.slice(0, Math.min(10, lines.length)).join('\n');
+  const tabCount = (sample.match(/\t/g) || []).length;
+  const commaCount = (sample.match(/[,，]/g) || []).length;
+
+  let rows;
+  if (tabCount >= lines.length * 0.5) {
+    // Tab-separated (from spreadsheet copy)
+    rows = lines.map(l => l.split('\t').map(c => c.trim()));
+  } else if (commaCount >= lines.length * 0.5) {
+    rows = lines.map(l => l.split(/[,，]/).map(c => c.trim()));
+  } else {
+    // Try splitting by 2+ spaces (from Word table copy)
+    rows = lines.map(l => l.split(/\s{2,}/).map(c => c.trim()));
+  }
+
+  // Filter out headers
+  const headerKeys = ['日期', '星期', '时间', '课程', '老师', '授课', '地点', '科室', '职称'];
+  const dataRows = rows.filter(row => {
+    const firstCell = (row[0] || '');
+    if (headerKeys.some(k => firstCell.includes(k))) return false;
+    const hitCount = row.filter(c => headerKeys.some(k => c.includes(k))).length;
+    if (hitCount >= row.length / 2) return false;
+    if (row.filter(c => c).length < 3) return false; // too few cells
+    return true;
+  });
+
+  // Auto-detect columns from the first data row + context
+  // We'll try to identify the column structure
+  const result = [];
+  let lastDate = '', lastWeekday = '';
+
+  for (const row of dataRows) {
+    // Try to find date, time, title, teacher, location from columns
+    // Common patterns: [date, weekday, time, title, teacher, title, dept, location]
+    // or simpler: [date, time, title, teacher, location]
+
+    let dateCell = '', timeCell = '', titleCell = '', teacherCell = '', locationCell = '';
+
+    // Heuristic: scan each cell and classify
+    for (let i = 0; i < row.length; i++) {
+      const c = row[i];
+      if (!c) continue;
+
+      // Date pattern
+      if (/^\d{1,2}[\.月]\d{1,2}/.test(c) || /^\d{4}-\d{2}-\d{2}/.test(c)) {
+        dateCell = c; continue;
+      }
+      // Time pattern
+      if (/\d{1,2}[:：]\d{2}[-–—~至到]\d{1,2}[:：]\d{2}/.test(c)) {
+        timeCell = c; continue;
+      }
+      // Location pattern
+      if (/会议室|教室|大厅|实践|参观|外出|号楼/.test(c)) {
+        locationCell = c; continue;
+      }
+      // Weekday
+      if (/^周[一二三四五六日]$|^[一二三四五六日]$/.test(c)) continue;
+      // Title/job
+      if (/主任|医师|讲师|技师|所长|老师/.test(c) && c.length > 3) {
+        teacherCell = c; continue;
+      }
+      // Chinese name (2-3 chars)
+      if (/^[一-龥]{2,3}$/.test(c)) {
+        teacherCell = c; continue;
+      }
+      // Otherwise, if it's a longer text, it's likely the course title
+      if (c.length > 4 && !/^\d/.test(c)) {
+        titleCell = c; continue;
+      }
+    }
+
+    // If we didn't find title in the heuristic, use the longest non-numeric cell
+    if (!titleCell) {
+      let best = '';
+      for (const c of row) {
+        if (c && c.length > best.length && !/^\d/.test(c) && !/主任|医师|讲师|技师/.test(c)) {
+          best = c;
+        }
+      }
+      if (best.length > 3) titleCell = best;
+    }
+
+    // Also specifically look for dept column in the row for teacher info
+    if (!teacherCell) {
+      for (const c of row) {
+        if (/主任|医师|讲师|技师|所长|科长/.test(c)) {
+          teacherCell = c; break;
+        }
+      }
+    }
+
+    // Carry forward date
+    if (!dateCell && lastDate) dateCell = lastDate;
+    else if (dateCell) lastDate = dateCell;
+
+    if (!timeCell || !titleCell) continue;
+
+    const ev = extractEventFromCells(dateCell, timeCell, titleCell, teacherCell, '', '', locationCell);
+    if (ev) result.push(ev);
+  }
+
+  return result;
+}
+
+// ===== Paste =====
+document.getElementById('parsePaste').addEventListener('click', () => {
+  const text = document.getElementById('pasteArea').value.trim();
+  if (!text) return;
+  const parsed = parseTabularText(text);
+  if (parsed.length > 0) {
+    events = [...events, ...parsed];
+    saveAndRender();
+    alert(`✅ 成功解析 ${parsed.length} 条课程`);
+  } else {
+    alert('⚠️ 未能识别出课程数据，请检查格式（需要包含日期、时间和课程名称列）');
+  }
+});
+document.getElementById('clearPaste').addEventListener('click', () => {
+  document.getElementById('pasteArea').value = '';
+});
+
+// ===== Manual Add =====
+document.getElementById('addManual').addEventListener('click', () => {
+  const date = document.getElementById('mDate').value;
+  const start = document.getElementById('mStart').value;
+  const end = document.getElementById('mEnd').value;
+  const title = document.getElementById('mTitle').value.trim();
+  const teacher = document.getElementById('mTeacher').value.trim();
+  const location = document.getElementById('mLocation').value.trim();
+
+  if (!date || !start || !end || !title) {
+    alert('请至少填写日期、开始时间、结束时间和课程名称');
+    return;
+  }
+
+  events.push({ date, startTime: start + ':00', endTime: end + ':00', title, teacher, location });
+  saveAndRender();
+  document.getElementById('mTitle').value = '';
+  document.getElementById('mTeacher').value = '';
+  document.getElementById('mLocation').value = '';
+});
+
+// ===== Render =====
+function saveAndRender() {
+  try { localStorage.setItem('schedule_events_v2', JSON.stringify(events)); } catch(e) {}
+  renderEvents();
+}
+
+function renderEvents() {
+  const tbody = document.getElementById('eventBody');
+  const emptyHint = document.getElementById('emptyHint');
+  const count = document.getElementById('eventCount');
+  count.textContent = events.length;
+
+  if (events.length === 0) {
+    tbody.innerHTML = '';
+    emptyHint.style.display = 'block';
+    return;
+  }
+  emptyHint.style.display = 'none';
+
+  tbody.innerHTML = events.map((ev, i) => `
+    <tr>
+      <td><input type="date" value="${esc(ev.date)}" data-idx="${i}" data-field="date"></td>
+      <td><input type="time" value="${esc(ev.startTime).slice(0,5)}" data-idx="${i}" data-field="startTime" step="60"></td>
+      <td><input type="time" value="${esc((ev.endTime||'').slice(0,5))}" data-idx="${i}" data-field="endTime" step="60"></td>
+      <td><input type="text" value="${esc(ev.title)}" data-idx="${i}" data-field="title" style="min-width:160px"></td>
+      <td><input type="text" value="${esc(ev.teacher)}" data-idx="${i}" data-field="teacher" style="min-width:90px"></td>
+      <td><input type="text" value="${esc(ev.location)}" data-idx="${i}" data-field="location" style="min-width:120px"></td>
+      <td class="actions"><button class="btn btn-outline btn-sm" data-action="delete" data-idx="${i}">✕</button></td>
+    </tr>
+  `).join('');
+
+  // Bind edit
+  tbody.querySelectorAll('input').forEach(inp => {
+    inp.addEventListener('change', () => {
+      const i = parseInt(inp.dataset.idx);
+      let val = inp.value;
+      if (inp.type === 'time') val = val + ':00';
+      events[i][inp.dataset.field] = val;
+      saveAndRender();
+    });
+  });
+
+  // Bind delete
+  tbody.querySelectorAll('[data-action="delete"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.idx);
+      events.splice(idx, 1);
+      saveAndRender();
+    });
+  });
+}
+
+function esc(s) {
+  return (s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ===== Clear All =====
+document.getElementById('clearAll').addEventListener('click', () => {
+  if (events.length === 0) return;
+  if (confirm(`确定要清空全部 ${events.length} 条课程吗？此操作不可撤销。`)) {
+    events = [];
+    saveAndRender();
+  }
+});
+
+// ===== ICS Export =====
+document.getElementById('exportICS').addEventListener('click', () => {
+  if (events.length === 0) { alert('没有可导出的课程'); return; }
+
+  const lines = [];
+  lines.push('BEGIN:VCALENDAR');
+  lines.push('VERSION:2.0');
+  lines.push('PRODID:-//ScheduleToICS//CN');
+  lines.push('CALSCALE:GREGORIAN');
+  lines.push('METHOD:PUBLISH');
+  lines.push('X-WR-CALNAME:导入课表');
+  lines.push('X-WR-TIMEZONE:Asia/Shanghai');
+  lines.push('BEGIN:VTIMEZONE');
+  lines.push('TZID:Asia/Shanghai');
+  lines.push('BEGIN:STANDARD');
+  lines.push('TZOFFSETFROM:+0800');
+  lines.push('TZOFFSETTO:+0800');
+  lines.push('TZNAME:CST');
+  lines.push('DTSTART:19700101T000000');
+  lines.push('END:STANDARD');
+  lines.push('END:VTIMEZONE');
+
+  events.forEach((ev, i) => {
+    const dateClean = ev.date.replace(/-/g, '');
+    const startClean = (ev.startTime || '090000').replace(/:/g, '');
+    const endClean = (ev.endTime || ev.startTime || '090000').replace(/:/g, '');
+    const uid = `schedule-${Date.now()}-${i}@ics`;
+
+    let desc = '';
+    if (ev.teacher) desc += `授课老师：${ev.teacher}\\n`;
+    if (ev.location) desc += `地点：${ev.location}\\n`;
+
+    lines.push('BEGIN:VEVENT');
+    lines.push(`UID:${uid}`);
+    lines.push(`DTSTART;TZID=Asia/Shanghai:${dateClean}T${startClean}`);
+    lines.push(`DTEND;TZID=Asia/Shanghai:${dateClean}T${endClean}`);
+    lines.push(`SUMMARY:${ev.title}`);
+    if (desc) lines.push(`DESCRIPTION:${desc}`);
+    if (ev.location) lines.push(`LOCATION:${ev.location}`);
+    lines.push('BEGIN:VALARM');
+    lines.push('TRIGGER:-PT15M');
+    lines.push('ACTION:DISPLAY');
+    lines.push(`DESCRIPTION:课程提醒：${ev.title}`);
+    lines.push('END:VALARM');
+    lines.push('END:VEVENT');
+  });
+
+  lines.push('END:VCALENDAR');
+
+  const content = lines.join('\r\n') + '\r\n';
+  const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `课表_${new Date().toISOString().slice(0,10)}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+
+// ===== Init =====
+renderEvents();
+</script>
+</body>
+</html>
